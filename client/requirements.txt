@@ -1,2 +1,2 @@
-sounddevice>=0.5,<1
+sounddevice>=0.5.6,<1
 websockets>=14,<16
