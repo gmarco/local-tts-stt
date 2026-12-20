@@ -3,6 +3,7 @@ import io
 import json
 import time
 import urllib.request
+from urllib.parse import urlencode
 import wave
 import sounddevice as sd
 from websockets.sync.client import connect
@@ -26,9 +27,9 @@ def speak(base, text, output_device):
             while audio := wav.readframes(2048):
                 out.write(audio)
 
-def recognize(base, seconds, device):
+def recognize(base, seconds, device, device_id):
     url = base.rstrip("/").replace("https://", "wss://", 1).replace("http://", "ws://", 1)
-    with connect(url + "/stt", open_timeout=10) as ws:
+    with connect(url + "/stt?" + urlencode({"device": device_id}), open_timeout=10) as ws:
         with sd.RawInputStream(samplerate=RATE, channels=1, dtype="int16",
                                blocksize=BLOCK, device=device) as mic:
             print("Jetzt sprechen ...", flush=True)
@@ -48,11 +49,12 @@ def recognize(base, seconds, device):
         reply = json.loads(ws.recv(timeout=10))
         if reply.get("error"):
             raise RuntimeError(reply["error"])
-        return reply.get("text", "")
+        return reply
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--url", default="http://127.0.0.1:8080")
+    parser.add_argument("--device-id", default="test-pc")
     parser.add_argument("--list", action="store_true")
     parser.add_argument("--input", type=int)
     parser.add_argument("--output", type=int)
@@ -70,10 +72,12 @@ def main():
     while True:
         try:
             input("Enter zum Sprechen (Strg+C zum Beenden): ")
-            text = recognize(args.url, args.seconds, args.input)
+            result = recognize(args.url, args.seconds, args.input, args.device_id)
+            text = result.get("text", "")
             print("Erkannt:", text or "(nichts)")
-            speak(args.url, "Ich habe verstanden: " + text if text else "Ich habe nichts verstanden.",
-                  args.output)
+            reply = result.get("reply") or ("Ich habe verstanden: " + text if text else "Ich habe nichts verstanden.")
+            print("Antwort:", reply)
+            speak(args.url, reply, args.output)
         except (EOFError, KeyboardInterrupt):
             break
 

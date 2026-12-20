@@ -1,14 +1,32 @@
 import asyncio
 import io
 import json
+import os
 import wave
-from aiohttp import web, WSMsgType
+from aiohttp import web, WSMsgType, ClientSession, ClientTimeout, ClientError
 from vosk import Model, KaldiRecognizer, SetLogLevel
 from piper import PiperVoice
 
 RATE = 16000
 MAX_BYTES = 30 * RATE * 2
 SetLogLevel(-1)
+
+async def dispatch_command(text, device):
+    url = os.environ.get("NODE_RED_URL", "").strip()
+    if not url or not text:
+        return None
+
+    try:
+        async with ClientSession(timeout=ClientTimeout(total=8)) as session:
+            async with session.post(url, json={"text": text, "device": device}) as response:
+                response.raise_for_status()
+                result = await response.json()
+                reply = result.get("reply")
+                if not isinstance(reply, str) or not reply.strip():
+                    raise ValueError("Keine gültige Node-RED-Antwort")
+                return reply
+    except (ClientError, asyncio.TimeoutError, ValueError, AttributeError):
+        return "Ich konnte den Sprachbefehl nicht bestätigen. Bitte überprüfe Node-RED."
 
 def create_app(model, voice):
     app = web.Application(client_max_size=16 * 1024)
@@ -45,7 +63,13 @@ def create_app(model, voice):
                     event = None
                 if isinstance(event, dict) and event.get("eof") == 1:
                     tail = json.loads(await asyncio.to_thread(rec.FinalResult)).get("text", "")
-                    await ws.send_json({"text": " ".join(results + ([tail] if tail else []))})
+                    text = " ".join(results + ([tail] if tail else []))
+                    device = request.query.get("device", "unknown")[:80]
+                    reply = await dispatch_command(text, device)
+                    response = {"text": text}
+                    if reply is not None:
+                        response["reply"] = reply
+                    await ws.send_json(response)
                     break
                 else:
                     await ws.send_json({"error": "Erwarte PCM16 mono 16 kHz oder EOF"})
