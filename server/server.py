@@ -16,16 +16,29 @@ async def dispatch_command(text, device):
     if not url or not text:
         return None
 
+    debug = os.environ.get("NODE_RED_DEBUG", "1").lower() in ("1", "true", "yes")
+    body = None
     try:
+        if debug:
+            print("[NODE-RED] Sende Sprachbefehl", flush=True)
         async with ClientSession(timeout=ClientTimeout(total=8)) as session:
             async with session.post(url, json={"text": text, "device": device}) as response:
+                body = await response.text(errors="replace")
+                if debug:
+                    print(f"[NODE-RED] HTTP {response.status}, Content-Type: "
+                          f"{response.headers.get('Content-Type', '<fehlt>')}", flush=True)
+                    print(f"[NODE-RED] Response: {body[:500]!r}", flush=True)
                 response.raise_for_status()
-                result = await response.json()
+                # Manche Endpunkte liefern gültiges JSON mit text/plain.
+                result = json.loads(body)
+                if not isinstance(result, dict):
+                    raise ValueError("Node-RED-Antwort ist kein JSON-Objekt")
                 reply = result.get("reply")
                 if not isinstance(reply, str) or not reply.strip():
-                    raise ValueError("Keine gültige Node-RED-Antwort")
+                    raise ValueError("Feld reply fehlt oder ist leer")
                 return reply
-    except (ClientError, asyncio.TimeoutError, ValueError, AttributeError):
+    except (ClientError, asyncio.TimeoutError, ValueError, AttributeError) as exc:
+        print(f"[NODE-RED] ERROR: {type(exc).__name__}: {exc}", flush=True)
         return "Ich konnte den Sprachbefehl nicht bestätigen. Bitte überprüfe Node-RED."
 
 def create_app(model, voice):
