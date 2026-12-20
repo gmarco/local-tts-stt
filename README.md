@@ -1,8 +1,8 @@
 # Local Voice
 
 Vollständig lokaler Sprachdienst für ESP32-S3, Node-RED und K3s.
-Der aktuelle Stand testet Vosk (Deutsch) und Piper (Thorsten Low) in einem Container.
-Es gibt noch keine MQTT-Geräteaktionen und kein Wake Word im Testclient.
+Der Dienst bietet Faster Whisper oder Vosk (Deutsch) und Piper (Thorsten Low).
+MQTT-Geräteaktionen laufen über Node-RED; es gibt noch kein Wake Word im Testclient.
 
 ## Projektstruktur
 
@@ -83,12 +83,42 @@ Die Egress-NetworkPolicy sperrt ausgehende Pod-Verbindungen, soweit die CNI
 sie durchsetzt. Das Image wird durch den Node von GHCR bezogen, nicht durch den Pod.
 Keine Datenübertragung an GitHub während der Sprachverarbeitung.
 
+## Spracherkennung umschalten
+
+Whisper Base ist Standard (CPU, INT8, zwei Threads, Deutsch). Beide Engines
+sind offline im Image enthalten, es wird nur die ausgewählte Engine geladen.
+Whisper verarbeitet die Aufnahme nach EOF und schickt bis dahin leere partial-
+Bestätigungen. Vosk liefert weiterhin Live-Teiltexte. Die WebSocket-Schnittstelle
+und Node-RED bleiben gleich. Der Testclient wartet jetzt bis zu 60 Sekunden auf
+die finale Antwort (alten Client bei Timeouts aktualisieren).
+`/health` meldet die aktive Engine und das Modell; `[STT]` im Log zeigt die
+Audiolänge und die Zeit der finalen Erkennung (bei Vosk nur der EOF-Schritt).
+
+ENV im Voice-Deployment:
+
+    STT_ENGINE=whisper
+    WHISPER_MODEL=base
+    WHISPER_DEVICE=cpu
+    WHISPER_COMPUTE_TYPE=int8
+    WHISPER_CPU_THREADS=2
+
+Für Vosk nur STT_ENGINE=vosk setzen und Pod neu starten lassen.
+Whisper base ist immer im Image. Für tiny oder small zusätzlich in GitHub
+unter Settings → Secrets and variables → Actions → Variables die Repository-
+Variable WHISPER_EXTRA_MODELS (z.B. tiny,small) setzen und neu bauen.
+Lokal alternativ: docker build --build-arg WHISPER_EXTRA_MODELS=tiny,small .
+Danach WHISPER_MODEL entsprechend ändern. Kein Download zur Laufzeit.
+Die GitHub Action testet Whisper Base und Vosk jeweils ohne Netzwerk.
+Speech-to-text und Piper bleiben lokal; eine optionale Cloud-Abfrage
+im separaten Node-RED-Flow ist davon unabhängig.
+Ressourcen 500m/512Mi Requests und 2 CPU/2Gi Limits sind Startwerte,
+nicht auf deinem Server gemessen.
+
 ## Node-RED-Anbindung
 
 Im Deployment wird NODE_RED_URL gesetzt. Standard: `http://nodered:1880/voice/command`
 (Service nodered im gleichen Namespace). Bei abweichendem Namen, Port oder Namespace
-die URL entsprechend anpassen. Die URL wird vom Voice-Service mit dem vorherigen
-Node-RED-Integrationspatch ausgewertet. Leerer Wert deaktiviert den Push.
+die URL entsprechend anpassen. Die URL wird vom Voice-Service ausgewertet. Leerer Wert deaktiviert den Push.
 
 Die bestehende Egress-NetworkPolicy blockiert die Verbindung, sofern sie durchgesetzt
 wird. Ergänze eine gezielte Freigabe für Node-RED-Pods und Cluster-DNS anhand deiner

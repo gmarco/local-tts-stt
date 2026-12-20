@@ -29,6 +29,8 @@ jobs:
         with:
           context: .
           platforms: linux/amd64
+          build-args: |
+            WHISPER_EXTRA_MODELS=${{ vars.WHISPER_EXTRA_MODELS }}
           load: true
           tags: local/voice-ci:build
           cache-from: type=gha
@@ -37,13 +39,17 @@ jobs:
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
 
-      - name: Test Vosk and Piper without network access
+      - name: Test Whisper, Vosk and Piper without network access
         shell: bash
         run: |
           set -euo pipefail
-          docker run -d --name voice-ci --network none local/voice-ci:build
-          trap 'docker logs voice-ci; docker rm -f voice-ci' EXIT
-          docker exec -i voice-ci python - < tests/smoke.py
+          trap 'docker logs voice-ci 2>/dev/null || true; docker rm -f voice-ci 2>/dev/null || true' EXIT
+          for engine in whisper vosk; do
+            docker run -d --name voice-ci --network none -e STT_ENGINE="$engine" local/voice-ci:build
+            docker exec -i voice-ci python - < tests/smoke.py
+            docker logs voice-ci
+            docker rm -f voice-ci
+          done
 
       - name: Publish to GHCR
         shell: bash

@@ -46,7 +46,7 @@ def recognize(base, seconds, device, device_id):
                 if partial:
                     print(partial, flush=True)
         ws.send('{"eof":1}')
-        reply = json.loads(ws.recv(timeout=10))
+        reply = json.loads(ws.recv(timeout=60))
         if reply.get("error"):
             raise RuntimeError(reply["error"])
         return reply
