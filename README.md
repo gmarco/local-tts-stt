@@ -26,9 +26,11 @@ Beispiel für ein leeres GitHub-Repo:
 Bei jedem Push wird ein linux/amd64-Image gebaut und offline getestet.
 Erst bei erfolgreichem Smoke-Test wird das Image als
 
-    ghcr.io/username/repo:sha-<vollständiger-commit-sha>
+    ghcr.io/username/repo:2026-12-20_16-30-45Z-r42-a1
 
-veröffentlicht. Auf dem Default-Branch (z.B. main) zusätzlich als :latest.
+veröffentlicht (UTC-Zeitpunkt der Veröffentlichung, Workflow-Run und Versuch).
+Die Commit-SHA bleibt im OCI-Label org.opencontainers.image.revision erhalten.
+Auf dem Default-Branch (z.B. main) zusätzlich als :latest.
 Der Workflow verwendet das automatisch verfügbare GITHUB_TOKEN mit packages:write.
 Kein eigenes CI-Secret notwendig. GitHub Actions muss erlaubt sein.
 Das Image enthält die öffentlich verfügbaren Sprachmodelle, keine privaten Audiodaten.
@@ -46,7 +48,7 @@ In deploy/k8s/deployment.yaml den Image-Namen ersetzen:
 
     image: ghcr.io/username/repo:latest
 
-Für GitOps produktiv besser einen konkreten sha-Tag (oder Digest) verwenden.
+Für GitOps produktiv besser einen konkreten Zeitstempel-Tag (oder Digest) verwenden.
 Bei privaten Images vor dem Apply ein Registry-Secret im Ziel-Namespace anlegen:
 
     read -rs GHCR_TOKEN
@@ -73,13 +75,24 @@ Bei latest nach einem neuen Build manuell neu starten:
     kubectl rollout restart deployment/local-voice
 
 Ein Image-Push löst absichtlich keinen automatischen Cluster-Rollout aus.
-Bei einem neuen SHA-Tag genügt das Ändern der Image-Referenz und erneutes Apply
+Bei einem neuen Zeitstempel-Tag genügt das Ändern der Image-Referenz und erneutes Apply
 bzw. später eine GitOps-Synchronisierung.
 
 Der ClusterIP-Service ist nicht öffentlich zugänglich.
 Die Egress-NetworkPolicy sperrt ausgehende Pod-Verbindungen, soweit die CNI
 sie durchsetzt. Das Image wird durch den Node von GHCR bezogen, nicht durch den Pod.
 Keine Datenübertragung an GitHub während der Sprachverarbeitung.
+
+## Node-RED-Anbindung
+
+Im Deployment wird NODE_RED_URL gesetzt. Standard: `http://nodered:1880/voice/command`
+(Service nodered im gleichen Namespace). Bei abweichendem Namen, Port oder Namespace
+die URL entsprechend anpassen. Die URL wird vom Voice-Service mit dem vorherigen
+Node-RED-Integrationspatch ausgewertet. Leerer Wert deaktiviert den Push.
+
+Die bestehende Egress-NetworkPolicy blockiert die Verbindung, sofern sie durchgesetzt
+wird. Ergänze eine gezielte Freigabe für Node-RED-Pods und Cluster-DNS anhand deiner
+tatsächlichen Namespace- und Pod-Labels; kein Egress ins Internet erforderlich.
 
 ## Test auf Linux-PC
 
