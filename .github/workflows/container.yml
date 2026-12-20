@@ -1,0 +1,63 @@
+name: Build and publish container
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Python syntax check
+        run: python3 -m py_compile server/server.py client/client.py tests/smoke.py
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: local/voice-ci:build
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+
+      - name: Test Vosk and Piper without network access
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run -d --name voice-ci --network none local/voice-ci:build
+          trap 'docker logs voice-ci; docker rm -f voice-ci' EXIT
+          docker exec -i voice-ci python - < tests/smoke.py
+
+      - name: Publish to GHCR
+        shell: bash
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag local/voice-ci:build "$image:sha-$GITHUB_SHA"
+          docker push "$image:sha-$GITHUB_SHA"
+          if [[ "$GITHUB_REF" == "refs/heads/$DEFAULT_BRANCH" ]]; then
+            docker tag local/voice-ci:build "$image:latest"
+            docker push "$image:latest"
+          fi
+          echo "Published: $image:sha-$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
